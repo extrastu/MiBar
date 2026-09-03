@@ -33,8 +33,8 @@ struct ThermometerDetailView: View {
         let reading = store.reading(for: device)
         let isPrimary = store.primaryDevice?.normalizedMAC == device.normalizedMAC
 
-        return VStack(alignment: .leading, spacing: 12) {
-            // 顶栏
+        return VStack(alignment: .leading, spacing: 10) {
+            // 顶栏 (固定在顶部)
             HStack(spacing: 8) {
                 Button {
                     withAnimation { onBack() }
@@ -67,123 +67,131 @@ struct ThermometerDetailView: View {
                 Color.clear.frame(width: 70, height: 32)
             }
 
-            // 实时数据监控卡片
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("当前温度")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                    Text(reading?.temperatureString ?? "--.-°C")
-                        .font(.system(size: 18, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.primary)
-                }
-
-                Divider().frame(height: 28)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("当前湿度")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                    Text(reading?.humidityString ?? "--%")
-                        .font(.system(size: 18, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.primary)
-                }
-
-                Spacer()
-
-                VStack(alignment: .trailing, spacing: 3) {
-                    Circle()
-                        .fill(reading != nil ? Color.green : Color.orange)
-                        .frame(width: 7, height: 7)
-
-                    if let bat = reading?.battery {
-                        Text("电量 \(bat)%")
-                            .font(.system(size: 9.5))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 9).fill(Color.primary.opacity(0.04)))
-
-            // 参数表单
-            VStack(alignment: .leading, spacing: 8) {
-                // 设备名称
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("设备名称")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    TextField("设备名称", text: $store.draftName)
-                        .textFieldStyle(.plain)
-                        .padding(.horizontal, 8)
-                        .frame(height: 32)
-                        .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.045)))
-                }
-
-                // 设为主显示设备
-                HStack {
-                    Text("设为主显示设备")
-                        .font(.system(size: 11))
-                    Spacer()
-                    if isPrimary {
-                        Text("当前主设备")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.blue)
-                    } else {
-                        Button("设为主设备") {
-                            store.setPrimaryDevice(mac: cleanMAC)
-                        }
-                        .buttonStyle(MiBarSecondaryButtonStyle())
-                        .controlSize(.small)
-                    }
-                }
-                .padding(.vertical, 2)
-
-                // MAC 地址
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("MAC 地址")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    TextField("MAC 地址", text: $store.draftMAC)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 11.5, design: .monospaced))
-                        .padding(.horizontal, 8)
-                        .frame(height: 32)
-                        .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.045)))
-                }
-
-                // 32 位 BindKey
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("32 位 BindKey (加密解密密钥)")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    HStack(spacing: 6) {
-                        if isKeyVisible {
-                            TextField("32 位 BindKey", text: $store.draftBindKey)
-                                .textFieldStyle(.plain)
-                                .font(.system(size: 11, design: .monospaced))
-                        } else {
-                            SecureField("32 位 BindKey", text: $store.draftBindKey)
-                                .textFieldStyle(.plain)
-                                .font(.system(size: 11))
-                        }
-
-                        Button {
-                            isKeyVisible.toggle()
-                        } label: {
-                            Image(systemName: isKeyVisible ? "eye.slash.fill" : "eye.fill")
-                                .font(.system(size: 11))
+            // 中间可滚动区域 (实时卡片 + 历史图表 + 参数表单)
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 10) {
+                    // 1. 实时数据监控卡片
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("当前温度")
+                                .font(.system(size: 10))
                                 .foregroundStyle(.secondary)
+                            Text(reading?.temperatureString ?? "--.-°C")
+                                .font(.system(size: 18, weight: .semibold, design: .rounded))
+                                .foregroundStyle(.primary)
                         }
-                        .buttonStyle(.plain)
+
+                        Divider().frame(height: 28)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("当前湿度")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+                            Text(reading?.humidityString ?? "--%")
+                                .font(.system(size: 18, weight: .semibold, design: .rounded))
+                                .foregroundStyle(.primary)
+                        }
+
+                        Spacer()
+
+                        VStack(alignment: .trailing, spacing: 3) {
+                            Circle()
+                                .fill(reading != nil ? Color.green : Color.orange)
+                                .frame(width: 7, height: 7)
+
+                            if let bat = reading?.battery {
+                                Text("电量 \(bat)%")
+                                    .font(.system(size: 9.5))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                     }
-                    .padding(.horizontal, 8)
-                    .frame(height: 32)
-                    .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.045)))
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: 9).fill(Color.primary.opacity(0.04)))
+
+                    // 2. 历史趋势图表 Section
+                    ThermometerHistoryChartView(mac: cleanMAC, store: store)
+
+                    // 3. 参数表单
+                    VStack(alignment: .leading, spacing: 8) {
+                        // 设备名称
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("设备名称")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(.secondary)
+                            TextField("设备名称", text: $store.draftName)
+                                .textFieldStyle(.plain)
+                                .padding(.horizontal, 8)
+                                .frame(height: 32)
+                                .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.045)))
+                        }
+
+                        // 设为主显示设备
+                        HStack {
+                            Text("设为主显示设备")
+                                .font(.system(size: 11))
+                            Spacer()
+                            if isPrimary {
+                                Text("当前主设备")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(.blue)
+                            } else {
+                                Button("设为主设备") {
+                                    store.setPrimaryDevice(mac: cleanMAC)
+                                }
+                                .buttonStyle(MiBarSecondaryButtonStyle())
+                                .controlSize(.small)
+                            }
+                        }
+                        .padding(.vertical, 2)
+
+                        // MAC 地址
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("MAC 地址")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(.secondary)
+                            TextField("MAC 地址", text: $store.draftMAC)
+                                .textFieldStyle(.plain)
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .padding(.horizontal, 8)
+                                .frame(height: 32)
+                                .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.045)))
+                        }
+
+                        // 32 位 BindKey
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("32 位 BindKey (加密解密密钥)")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(.secondary)
+                            HStack(spacing: 6) {
+                                if isKeyVisible {
+                                    TextField("32 位 BindKey", text: $store.draftBindKey)
+                                        .textFieldStyle(.plain)
+                                        .font(.system(size: 11, design: .monospaced))
+                                } else {
+                                    SecureField("32 位 BindKey", text: $store.draftBindKey)
+                                        .textFieldStyle(.plain)
+                                        .font(.system(size: 11))
+                                }
+
+                                Button {
+                                    isKeyVisible.toggle()
+                                } label: {
+                                    Image(systemName: isKeyVisible ? "eye.slash.fill" : "eye.fill")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 8)
+                            .frame(height: 32)
+                            .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.045)))
+                        }
+                    }
                 }
             }
 
-            // 操作按钮
+            // 操作按钮 (固定在底栏)
             HStack(spacing: 8) {
                 Button {
                     store.saveDraftConfiguration()
