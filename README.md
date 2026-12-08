@@ -168,6 +168,16 @@ open MiBar.xcodeproj
 
 ---
 
+## ❤️ 支持项目
+
+如果 **MiBar** 改善了你的桌面灯光体验，欢迎给项目点个 ⭐️ Star，也可以通过下方赞赏码请我喝罐可乐，你的支持是我持续维护和迭代的动力！
+
+<p align="center">
+  <img src="assets/sponsor.jpg" alt="赞赏码" width="240" />
+</p>
+
+---
+
 ## 📜 许可证
 
 本项目采用 [MIT License](LICENSE) 开源许可证，仅用于学习和技术交流。
