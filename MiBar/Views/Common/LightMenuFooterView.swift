@@ -15,19 +15,23 @@ struct LightMenuFooterView: View {
             MenuItemRow(
                 title: "设置",
                 icon: "gearshape",
+                shortcutHint: "⌘,",
                 hasChevron: true
             ) {
                 store.isEditingConfiguration = true
             }
+            .keyboardShortcut(",", modifiers: .command)
 
             MenuItemRow(
                 title: "刷新状态",
-                icon: "arrow.clockwise"
+                icon: "arrow.clockwise",
+                shortcutHint: "⌘R"
             ) {
                 Task {
                     await store.refresh()
                 }
             }
+            .keyboardShortcut("r", modifiers: .command)
 
             MenuItemRow(
                 title: "关于 MiBar",
@@ -38,10 +42,12 @@ struct LightMenuFooterView: View {
 
             MenuItemRow(
                 title: "退出 MiBar",
-                icon: "power"
+                icon: "power",
+                shortcutHint: "⌘Q"
             ) {
                 NSApp.terminate(nil)
             }
+            .keyboardShortcut("q", modifiers: .command)
         }
     }
 }

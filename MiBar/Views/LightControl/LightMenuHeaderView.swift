@@ -33,11 +33,13 @@ struct LightMenuHeaderView: View {
 
             Spacer()
 
-            if store.isWorking {
-                ProgressView()
-                    .controlSize(.small)
-                    .frame(width: 34)
-            } else {
+            HStack(spacing: 8) {
+                if store.isWorking {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .transition(.opacity)
+                }
+
                 Toggle(
                     "电源",
                     isOn: Binding(
@@ -54,7 +56,9 @@ struct LightMenuHeaderView: View {
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.small)
+                .disabled(!store.isConfigured)
             }
+            .animation(.easeInOut(duration: 0.16), value: store.isWorking)
         }
     }
 }

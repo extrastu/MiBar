@@ -10,6 +10,7 @@ struct ThermometerDetailView: View {
 
     @State private var isKeyVisible = false
     @State private var isBackHovered = false
+    @State private var isConfirmingRemove = false
 
     private var cleanMAC: String {
         mac.normalizedMACAddress
@@ -96,6 +97,8 @@ struct ThermometerDetailView: View {
                                 .foregroundStyle(.secondary)
                             Text(reading?.temperatureString ?? "--.-°C")
                                 .font(.system(size: 18, weight: .semibold, design: .rounded))
+                                .monospacedDigit()
+                                .contentTransition(.numericText())
                                 .foregroundStyle(.primary)
                         }
 
@@ -107,20 +110,28 @@ struct ThermometerDetailView: View {
                                 .foregroundStyle(.secondary)
                             Text(reading?.humidityString ?? "--%")
                                 .font(.system(size: 18, weight: .semibold, design: .rounded))
+                                .monospacedDigit()
+                                .contentTransition(.numericText())
                                 .foregroundStyle(.primary)
                         }
 
                         Spacer()
 
                         VStack(alignment: .trailing, spacing: 3) {
-                            Circle()
-                                .fill(reading != nil ? Color.green : Color.orange)
-                                .frame(width: 7, height: 7)
+                            HStack(spacing: 4) {
+                                Circle()
+                                    .fill(reading != nil ? Color.green : Color.orange)
+                                    .frame(width: 6, height: 6)
+                                Text(reading?.relativeTimeString ?? "等待广播")
+                                    .font(.system(size: 9))
+                                    .foregroundStyle(.secondary)
+                            }
 
                             if let bat = reading?.battery {
                                 Text("电量 \(bat)%")
                                     .font(.system(size: 9.5))
-                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                                    .foregroundStyle(.tertiary)
                             }
                         }
                     }
@@ -208,10 +219,12 @@ struct ThermometerDetailView: View {
                     }
                 }
             }
+            .frame(maxHeight: 460)
 
             // 操作按钮 (固定在底栏)
             HStack(spacing: 8) {
                 Button {
+                    isConfirmingRemove = false
                     if store.saveDraftConfiguration() {
                         withAnimation { onBack() }
                     }
@@ -223,11 +236,18 @@ struct ThermometerDetailView: View {
                 .disabled(!isDraftValid)
 
                 Button(role: .destructive) {
-                    store.deleteDevice(mac: cleanMAC)
-                    withAnimation { onDeviceRemoved() }
+                    if isConfirmingRemove {
+                        store.deleteDevice(mac: cleanMAC)
+                        withAnimation { onDeviceRemoved() }
+                    } else {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            isConfirmingRemove = true
+                        }
+                    }
                 } label: {
-                    Text("移除设备")
+                    Text(isConfirmingRemove ? "确认移除?" : "移除设备")
                         .foregroundStyle(.red)
+                        .padding(.horizontal, 6)
                 }
                 .buttonStyle(MiBarDestructiveButtonStyle())
             }

@@ -5,6 +5,7 @@ import SwiftUI
 struct ThermometerDashboardView: View {
     @Bindable var store: LightStore
     @Bindable var thermometerStore: ThermometerStore
+    @State private var hoveredMAC: String? = nil
 
     var body: some View {
         let devices = thermometerStore.devices.filter { $0.isValid }
@@ -22,6 +23,7 @@ struct ThermometerDashboardView: View {
 
     private func singleDeviceCard(device: ThermometerDevice) -> some View {
         let reading = thermometerStore.reading(for: device)
+        let isHovered = hoveredMAC == device.normalizedMAC
         return Button {
             withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
                 thermometerStore.beginEditing(device: device)
@@ -43,6 +45,8 @@ struct ThermometerDashboardView: View {
 
                     Text(reading?.temperatureString ?? "--.-°C")
                         .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
                         .foregroundStyle(.primary)
                 }
 
@@ -68,6 +72,8 @@ struct ThermometerDashboardView: View {
 
                     Text(reading?.humidityString ?? "--%")
                         .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
                         .foregroundStyle(.primary)
                 }
 
@@ -81,26 +87,32 @@ struct ThermometerDashboardView: View {
                             .font(.system(size: 10))
                         Text("\(battery)%")
                             .font(.system(size: 10, weight: .medium, design: .rounded))
+                            .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
                 }
 
                 Image(systemName: "chevron.right")
                     .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(isHovered ? .secondary : .tertiary)
                     .padding(.leading, 2)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .background {
-                glassBackground
+                glassBackground(isHovered: isHovered)
             }
             .overlay {
-                glassBorder
+                glassBorder(isHovered: isHovered)
             }
             .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.14)) {
+                hoveredMAC = hovering ? device.normalizedMAC : (hoveredMAC == device.normalizedMAC ? nil : hoveredMAC)
+            }
+        }
         .help("\(device.name) · 点击查看配置与详情")
     }
 
@@ -116,6 +128,7 @@ struct ThermometerDashboardView: View {
 
     private func compactDeviceCard(device: ThermometerDevice) -> some View {
         let reading = thermometerStore.reading(for: device)
+        let isHovered = hoveredMAC == device.normalizedMAC
         return Button {
             withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
                 thermometerStore.beginEditing(device: device)
@@ -140,6 +153,7 @@ struct ThermometerDashboardView: View {
                     if let battery = reading?.battery {
                         Text("\(battery)%")
                             .font(.system(size: 9, weight: .regular, design: .rounded))
+                            .monospacedDigit()
                             .foregroundStyle(.tertiary)
                     }
                 }
@@ -152,6 +166,8 @@ struct ThermometerDashboardView: View {
                             .foregroundStyle(.orange)
                         Text(reading?.temperatureString ?? "--.-°")
                             .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
                             .foregroundStyle(.primary)
                     }
 
@@ -163,6 +179,8 @@ struct ThermometerDashboardView: View {
                             .foregroundStyle(.cyan)
                         Text(reading?.humidityString ?? "--%")
                             .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
                             .foregroundStyle(.primary)
                     }
                 }
@@ -171,14 +189,19 @@ struct ThermometerDashboardView: View {
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity)
             .background {
-                glassBackground
+                glassBackground(isHovered: isHovered)
             }
             .overlay {
-                glassBorder
+                glassBorder(isHovered: isHovered)
             }
             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.14)) {
+                hoveredMAC = hovering ? device.normalizedMAC : (hoveredMAC == device.normalizedMAC ? nil : hoveredMAC)
+            }
+        }
         .help("\(device.name) · \(device.modelType.rawValue)")
     }
 
@@ -196,17 +219,17 @@ struct ThermometerDashboardView: View {
 
     // MARK: - Glassmorphic Styling
 
-    private var glassBackground: some View {
+    private func glassBackground(isHovered: Bool) -> some View {
         RoundedRectangle(cornerRadius: 8, style: .continuous)
             .fill(.ultraThinMaterial)
             .overlay {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.primary.opacity(0.035))
+                    .fill(Color.primary.opacity(isHovered ? 0.065 : 0.035))
             }
             .overlay {
                 LinearGradient(
                     colors: [
-                        Color.white.opacity(0.14),
+                        Color.white.opacity(isHovered ? 0.20 : 0.14),
                         Color.clear
                     ],
                     startPoint: .top,
@@ -215,8 +238,8 @@ struct ThermometerDashboardView: View {
             }
     }
 
-    private var glassBorder: some View {
+    private func glassBorder(isHovered: Bool) -> some View {
         RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.8)
+            .strokeBorder(Color.primary.opacity(isHovered ? 0.20 : 0.10), lineWidth: 0.8)
     }
 }

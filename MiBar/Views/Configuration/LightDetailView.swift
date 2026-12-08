@@ -9,6 +9,7 @@ struct LightDetailView: View {
 
     @State private var isTokenVisible = false
     @State private var isBackHovered = false
+    @State private var isConfirmingRemove = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -174,11 +175,18 @@ struct LightDetailView: View {
                 .disabled(!store.isConfigured || store.isWorking)
 
                 Button(role: .destructive) {
-                    store.removeLightDevice()
-                    withAnimation { onDeviceRemoved() }
+                    if isConfirmingRemove {
+                        store.removeLightDevice()
+                        withAnimation { onDeviceRemoved() }
+                    } else {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            isConfirmingRemove = true
+                        }
+                    }
                 } label: {
-                    Text("移除挂灯")
+                    Text(isConfirmingRemove ? "确认移除?" : "移除挂灯")
                         .foregroundStyle(.red)
+                        .padding(.horizontal, 6)
                 }
                 .buttonStyle(MiBarDestructiveButtonStyle())
             }

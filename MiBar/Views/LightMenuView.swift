@@ -153,15 +153,28 @@ struct LightMenuView: View {
             )
 
             HStack {
-                Text("暖 2700K")
+                colorTempPresetLabel("暖 2700K", kelvin: 2_700)
                 Spacer()
-                Text("中性 4000K")
+                colorTempPresetLabel("中性 4000K", kelvin: 4_000)
                 Spacer()
-                Text("冷 6500K")
+                colorTempPresetLabel("冷 6500K", kelvin: 6_500)
             }
             .font(.system(size: 9.5))
-            .foregroundStyle(.tertiary)
         }
+    }
+
+    private func colorTempPresetLabel(_ title: String, kelvin: Int) -> some View {
+        let isNear = store.state.isOn && abs(store.state.colorTemperature - kelvin) <= 100
+        return Button {
+            guard store.state.isOn else { return }
+            store.scheduleColorTemperature(kelvin)
+        } label: {
+            Text(title)
+                .foregroundStyle(isNear ? .primary : .tertiary)
+                .fontWeight(isNear ? .medium : .regular)
+        }
+        .buttonStyle(.plain)
+        .disabled(!store.state.isOn)
     }
 
     // MARK: - Helpers

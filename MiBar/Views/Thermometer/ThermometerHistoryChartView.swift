@@ -42,19 +42,32 @@ struct ThermometerHistoryChartView: View {
 
     var body: some View {
         let currentRecords = store.history(for: mac, range: selectedRange)
+        let validRecords = currentRecords.filter { record in
+            switch selectedMetric {
+            case .temperature: return record.temperature != nil
+            case .humidity: return record.humidity != nil
+            }
+        }
         let currentStats = store.historyStats(from: currentRecords)
+        let hoveredRecord: ThermometerHistoryRecord? = hoveredDate.flatMap { date in
+            validRecords.min(by: { abs($0.timestamp.timeIntervalSince(date)) < abs($1.timestamp.timeIntervalSince(date)) })
+        }
 
         VStack(alignment: .leading, spacing: 8) {
             // MARK: - Header & Controls
             headerControls
 
-            // MARK: - Stats Summary Bar
+            // MARK: - Stats Summary / Hover Readout Bar
             if !currentRecords.isEmpty {
-                statsSummaryBar(recordsCount: currentRecords.count, stats: currentStats)
+                statsSummaryBar(
+                    recordsCount: currentRecords.count,
+                    stats: currentStats,
+                    hoveredRecord: hoveredRecord
+                )
             }
 
             // MARK: - Chart Content
-            chartContainer(records: currentRecords)
+            chartContainer(validRecords: validRecords, hoveredRecord: hoveredRecord)
         }
         .padding(10)
         .background {
@@ -144,25 +157,64 @@ struct ThermometerHistoryChartView: View {
 
     // MARK: - Stats Summary Bar
 
-    private func statsSummaryBar(recordsCount: Int, stats: ThermometerHistoryStats) -> some View {
+    private func statsSummaryBar(
+        recordsCount: Int,
+        stats: ThermometerHistoryStats,
+        hoveredRecord: ThermometerHistoryRecord?
+    ) -> some View {
         HStack(spacing: 8) {
-            switch selectedMetric {
-            case .temperature:
-                statPill(title: "最低", value: stats.minTemperature.map { String(format: "%.1f°C", $0) } ?? "--")
-                statPill(title: "平均", value: stats.avgTemperature.map { String(format: "%.1f°C", $0) } ?? "--")
-                statPill(title: "最高", value: stats.maxTemperature.map { String(format: "%.1f°C", $0) } ?? "--")
-            case .humidity:
-                statPill(title: "最低", value: stats.minHumidity.map { String(format: "%.0f%%", $0) } ?? "--")
-                statPill(title: "平均", value: stats.avgHumidity.map { String(format: "%.0f%%", $0) } ?? "--")
-                statPill(title: "最高", value: stats.maxHumidity.map { String(format: "%.0f%%", $0) } ?? "--")
+            if let hoveredRecord {
+                let valueText: String = {
+                    switch selectedMetric {
+                    case .temperature:
+                        return hoveredRecord.temperature.map { String(format: "%.1f°C", $0) } ?? "--"
+                    case .humidity:
+                        return hoveredRecord.humidity.map { String(format: "%.0f%%", $0) } ?? "--"
+                    }
+                }()
+
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(selectedMetric.themeColor)
+                        .frame(width: 5, height: 5)
+
+                    Text(valueText)
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(selectedMetric.themeColor)
+                        .contentTransition(.numericText())
+
+                    Text("·")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.tertiary)
+
+                    Text(hoveredRecord.timestamp, format: hoverTimestampFormat(for: selectedRange))
+                        .font(.system(size: 9.5, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+            } else {
+                switch selectedMetric {
+                case .temperature:
+                    statPill(title: "最低", value: stats.minTemperature.map { String(format: "%.1f°C", $0) } ?? "--")
+                    statPill(title: "平均", value: stats.avgTemperature.map { String(format: "%.1f°C", $0) } ?? "--")
+                    statPill(title: "最高", value: stats.maxTemperature.map { String(format: "%.1f°C", $0) } ?? "--")
+                case .humidity:
+                    statPill(title: "最低", value: stats.minHumidity.map { String(format: "%.0f%%", $0) } ?? "--")
+                    statPill(title: "平均", value: stats.avgHumidity.map { String(format: "%.0f%%", $0) } ?? "--")
+                    statPill(title: "最高", value: stats.maxHumidity.map { String(format: "%.0f%%", $0) } ?? "--")
+                }
+
+                Spacer()
+
+                Text("\(recordsCount) 点")
+                    .font(.system(size: 8.5))
+                    .foregroundStyle(.tertiary)
             }
-
-            Spacer()
-
-            Text("\(recordsCount) 个采样点")
-                .font(.system(size: 8.5))
-                .foregroundStyle(.tertiary)
         }
+        .frame(height: 15)
         .padding(.horizontal, 2)
     }
 
@@ -173,31 +225,40 @@ struct ThermometerHistoryChartView: View {
                 .foregroundStyle(.secondary)
             Text(value)
                 .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                .monospacedDigit()
                 .foregroundStyle(.primary)
+        }
+    }
+
+    private func hoverTimestampFormat(for range: HistoryTimeRange) -> Date.FormatStyle {
+        switch range {
+        case .last1Hour, .last24Hours:
+            return .dateTime.hour().minute()
+        case .last7Days, .last30Days:
+            return .dateTime.month().day().hour().minute()
         }
     }
 
     // MARK: - Chart Container
 
     @ViewBuilder
-    private func chartContainer(records: [ThermometerHistoryRecord]) -> some View {
-        let validRecords = records.filter { record in
-            switch selectedMetric {
-            case .temperature: return record.temperature != nil
-            case .humidity: return record.humidity != nil
-            }
-        }
-
+    private func chartContainer(
+        validRecords: [ThermometerHistoryRecord],
+        hoveredRecord: ThermometerHistoryRecord?
+    ) -> some View {
         if validRecords.isEmpty {
             emptyChartPlaceholder
         } else {
-            chartView(validRecords: validRecords)
+            chartView(validRecords: validRecords, hoveredRecord: hoveredRecord)
                 .frame(height: 120)
                 .padding(.top, 4)
         }
     }
 
-    private func chartView(validRecords: [ThermometerHistoryRecord]) -> some View {
+    private func chartView(
+        validRecords: [ThermometerHistoryRecord],
+        hoveredRecord: ThermometerHistoryRecord?
+    ) -> some View {
         let values: [Double] = validRecords.compactMap {
             selectedMetric == .temperature ? $0.temperature : $0.humidity
         }
@@ -239,8 +300,7 @@ struct ThermometerHistoryChartView: View {
             }
 
             // Hover 悬浮指针标尺
-            if let hoveredDate,
-               let target = validRecords.min(by: { abs($0.timestamp.timeIntervalSince(hoveredDate)) < abs($1.timestamp.timeIntervalSince(hoveredDate)) }) {
+            if let target = hoveredRecord {
                 let targetVal = (selectedMetric == .temperature ? target.temperature : target.humidity) ?? 0
 
                 RuleMark(x: .value("选中时间", target.timestamp))

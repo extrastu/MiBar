@@ -87,9 +87,7 @@ struct SceneGlassButton: View {
         .buttonStyle(.plain)
         .disabled(!isEnabled)
         .onHover { hovering in
-            if isEnabled {
-                isHovered = hovering
-            }
+            isHovered = isEnabled && hovering
         }
         .help("\(preset.title) · \(preset.subtitle)")
     }
@@ -117,7 +115,7 @@ struct LightMenuPresetsSection: View {
                     SceneGlassButton(
                         preset: preset,
                         isSelected: isSelected,
-                        isEnabled: store.state.isOn
+                        isEnabled: store.isConfigured
                     ) {
                         store.applyPreset(
                             colorTemperature: preset.colorTemperature,
@@ -127,6 +125,6 @@ struct LightMenuPresetsSection: View {
                 }
             }
         }
-        .opacity(store.state.isOn ? 1 : 0.55)
+        .opacity(store.isConfigured ? (store.state.isOn ? 1 : 0.85) : 0.5)
     }
 }

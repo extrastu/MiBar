@@ -11,6 +11,7 @@ struct UnifiedDeviceListView: View {
 
     @State private var isBackHovered = false
     @State private var isAddHovered = false
+    @State private var hoveredRowID: String? = nil
 
     private var totalDeviceCount: Int {
         (store.isLightConfigured ? 1 : 0) + thermometerStore.devices.count
@@ -104,7 +105,8 @@ struct UnifiedDeviceListView: View {
     // MARK: - Light Device Row
 
     private var lightDeviceRow: some View {
-        Button {
+        let isHovered = hoveredRowID == "light"
+        return Button {
             withAnimation {
                 onNavigate(.lightDetail)
             }
@@ -137,7 +139,7 @@ struct UnifiedDeviceListView: View {
 
                     Image(systemName: "chevron.right")
                         .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(isHovered ? .secondary : .tertiary)
                 }
 
                 // 第二行：IP 地址 ---------------------> 开关状态与亮度
@@ -151,6 +153,7 @@ struct UnifiedDeviceListView: View {
 
                     Text(store.isConnected ? (store.state.isOn ? "已开灯 · 亮度 \(store.state.brightness)%" : "已关灯 (待机)") : "未连接")
                         .font(.system(size: 10))
+                        .monospacedDigit()
                         .foregroundStyle(store.isConnected ? Color.secondary : Color.orange)
                         .lineLimit(1)
                 }
@@ -159,14 +162,20 @@ struct UnifiedDeviceListView: View {
             .padding(.vertical, 8)
             .background {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(Color.primary.opacity(0.04))
+                    .fill(Color.primary.opacity(isHovered ? 0.075 : 0.04))
             }
             .overlay {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.8)
+                    .strokeBorder(Color.primary.opacity(isHovered ? 0.16 : 0.08), lineWidth: 0.8)
             }
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.14)) {
+                hoveredRowID = hovering ? "light" : (hoveredRowID == "light" ? nil : hoveredRowID)
+            }
+        }
     }
 
     // MARK: - Thermometer Device Row
@@ -174,6 +183,8 @@ struct UnifiedDeviceListView: View {
     private func thermometerDeviceRow(device: ThermometerDevice) -> some View {
         let reading = thermometerStore.reading(for: device)
         let isPrimary = thermometerStore.primaryDevice?.normalizedMAC == device.normalizedMAC
+        let rowID = "therm-\(device.normalizedMAC)"
+        let isHovered = hoveredRowID == rowID
 
         return Button {
             withAnimation {
@@ -219,7 +230,7 @@ struct UnifiedDeviceListView: View {
 
                     Image(systemName: "chevron.right")
                         .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(isHovered ? .secondary : .tertiary)
                 }
 
                 // 第二行：MAC 地址 ------------------------------------> 实时温湿度读数与电量
@@ -235,15 +246,18 @@ struct UnifiedDeviceListView: View {
                         HStack(alignment: .firstTextBaseline, spacing: 5) {
                             Text(reading.temperatureString)
                                 .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                .monospacedDigit()
                                 .foregroundStyle(.primary)
 
                             Text(reading.humidityString)
                                 .font(.system(size: 12, weight: .medium, design: .rounded))
+                                .monospacedDigit()
                                 .foregroundStyle(.secondary)
 
                             if let bat = reading.battery {
                                 Text("\(bat)%")
                                     .font(.system(size: 9))
+                                    .monospacedDigit()
                                     .foregroundStyle(.tertiary)
                             }
                         }
@@ -260,14 +274,25 @@ struct UnifiedDeviceListView: View {
             .padding(.vertical, 8)
             .background {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(Color.primary.opacity(0.04))
+                    .fill(Color.primary.opacity(isHovered ? 0.075 : 0.04))
             }
             .overlay {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(isPrimary ? Color.blue.opacity(0.28) : Color.primary.opacity(0.08), lineWidth: 0.8)
+                    .strokeBorder(
+                        isPrimary
+                            ? Color.blue.opacity(isHovered ? 0.45 : 0.28)
+                            : Color.primary.opacity(isHovered ? 0.16 : 0.08),
+                        lineWidth: 0.8
+                    )
             }
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.14)) {
+                hoveredRowID = hovering ? rowID : (hoveredRowID == rowID ? nil : hoveredRowID)
+            }
+        }
     }
 
     // MARK: - Nearby BLE Quick Shelf

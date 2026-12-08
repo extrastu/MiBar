@@ -6,6 +6,7 @@ import SwiftUI
 struct MenuItemRow: View {
     let title: String
     var icon: String? = nil
+    var shortcutHint: String? = nil
     var hasChevron: Bool = false
     var isDestructive: Bool = false
     let action: () -> Void
@@ -40,6 +41,12 @@ struct MenuItemRow: View {
                     )
 
                 Spacer()
+
+                if let shortcutHint {
+                    Text(shortcutHint)
+                        .font(.system(size: 10, weight: .regular, design: .rounded))
+                        .foregroundStyle(.tertiary)
+                }
 
                 if hasChevron {
                     Image(systemName: "chevron.right")

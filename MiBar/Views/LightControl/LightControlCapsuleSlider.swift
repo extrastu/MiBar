@@ -132,25 +132,23 @@ struct LightControlCapsuleSlider: View {
                                 )
                         }
 
-                    // 进度填充层（跟随胶囊形状裁剪）
+                    // 进度填充层（由外层胶囊统一裁剪，确保 1%~100% 边缘平滑）
                     Rectangle()
                         .fill(fillGradient)
                         .frame(width: fillWidth)
-                        .clipShape(RoundedRectangle(cornerRadius: height / 2, style: .continuous))
 
                     // 游标 Thumb 与发光指示
-                    if ratio > 0.02 {
-                        Capsule(style: .continuous)
-                            .fill(.white)
-                            .shadow(color: .black.opacity(0.26), radius: 2, x: 0, y: 1)
-                            .frame(width: isDragging ? 5 : 3.5, height: height - 10)
-                            .position(
-                                x: min(max(fillWidth, height / 2), width - height / 4),
-                                y: height / 2
-                            )
-                            .animation(.spring(response: 0.18, dampingFraction: 0.8), value: isDragging)
-                    }
+                    Capsule(style: .continuous)
+                        .fill(.white)
+                        .shadow(color: .black.opacity(0.28), radius: 2, x: 0, y: 1)
+                        .frame(width: isDragging ? 5 : 3.5, height: height - 10)
+                        .position(
+                            x: min(max(fillWidth, height / 2), width - height / 2),
+                            y: height / 2
+                        )
+                        .animation(.spring(response: 0.18, dampingFraction: 0.8), value: isDragging)
                 }
+                .clipShape(Capsule(style: .continuous))
                 .frame(height: height)
                 .contentShape(Rectangle())
                 .onHover { hovering in

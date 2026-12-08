@@ -53,13 +53,13 @@ struct AboutModal: View {
 
                 // Description
                 VStack(spacing: 6) {
-                    Text("专为 macOS 设计的米家智能显示器挂灯 1S 控制工具")
+                    Text("专为 macOS 设计的米家桌面设备菜单栏工具")
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.primary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    Text("支持局域网 miIO 本地直连 · 扫码一键配对 · 色温亮度精细控制")
+                    Text("挂灯 1S 局域网直连控制 · 蓝牙温湿度计实时看板与历史趋势 · 扫码一键导入")
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -115,6 +115,7 @@ struct AboutModal: View {
 
                 // Close button
                 Button("完成", action: onDismiss)
+                    .keyboardShortcut(.cancelAction)
                     .buttonStyle(MiBarPrimaryButtonStyle())
                     .frame(height: 32)
                     .padding(.top, 2)
