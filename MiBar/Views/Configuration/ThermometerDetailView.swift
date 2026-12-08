@@ -12,18 +12,36 @@ struct ThermometerDetailView: View {
     @State private var isBackHovered = false
 
     private var cleanMAC: String {
-        mac.uppercased().filter { ("0"..."9").contains($0) || ("A"..."F").contains($0) }
+        mac.normalizedMACAddress
     }
 
     private var device: ThermometerDevice? {
         store.devices.first(where: { $0.normalizedMAC == cleanMAC })
     }
 
+    private var isDraftValid: Bool {
+        store.draftMAC.normalizedMACAddress.count == 12
+    }
+
     var body: some View {
-        if let device {
-            detailFormView(device: device)
-        } else {
-            notFoundView
+        Group {
+            if let device {
+                detailFormView(device: device)
+            } else {
+                notFoundView
+            }
+        }
+        .onAppear {
+            syncDraftIfNeeded()
+        }
+        .onChange(of: cleanMAC) { _, _ in
+            syncDraftIfNeeded()
+        }
+    }
+
+    private func syncDraftIfNeeded() {
+        if let device, store.editingDeviceID != device.normalizedMAC {
+            store.beginEditing(device: device)
         }
     }
 
@@ -194,13 +212,15 @@ struct ThermometerDetailView: View {
             // 操作按钮 (固定在底栏)
             HStack(spacing: 8) {
                 Button {
-                    store.saveDraftConfiguration()
-                    withAnimation { onBack() }
+                    if store.saveDraftConfiguration() {
+                        withAnimation { onBack() }
+                    }
                 } label: {
                     Text("保存修改")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(MiBarPrimaryButtonStyle())
+                .disabled(!isDraftValid)
 
                 Button(role: .destructive) {
                     store.deleteDevice(mac: cleanMAC)

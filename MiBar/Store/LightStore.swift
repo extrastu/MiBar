@@ -25,31 +25,17 @@ final class LightStore {
 
     /// 是否已配置挂灯
     var isLightConfigured: Bool {
-        !host.isEmpty && !tokenHex.isEmpty
+        isConfigured
     }
 
     /// 外部指定跳转进入详情页的温湿度计 MAC
     var targetDetailDeviceMAC: String? = nil
 
-    enum ConfigurationTab: String, CaseIterable, Identifiable {
-        case light = "挂灯 1S"
-        case thermometer = "温湿度计 3"
-
-        var id: String { rawValue }
-        var icon: String {
-            switch self {
-            case .light: return "lightbulb"
-            case .thermometer: return "thermometer.medium"
-            }
-        }
-    }
-
-    var selectedConfigurationTab: ConfigurationTab = .light
-
     private var client: MiIOClient?
     private var activeOperations = 0
     private var brightnessTask: Task<Void, Never>?
     private var temperatureTask: Task<Void, Never>?
+    private var presetTask: Task<Void, Never>?
     private var brightnessRevision = 0
     private var temperatureRevision = 0
     private var cloudLoginTask: Task<Void, Never>?
@@ -90,20 +76,23 @@ final class LightStore {
     }
 
 
-    /// 校验并保存 IP/token，随后立即验证连接。
-    func saveConfiguration() async {
+    /// 校验并保存 IP/token，随后立即验证连接。返回是否保存成功。
+    @discardableResult
+    func saveConfiguration() async -> Bool {
         logger.info("💾 [LightStore] 正在保存配置: host='\(self.host)', token长度=\(self.tokenHex.count)")
         do {
-            try applyConfiguration(host: host, token: tokenHex)
+            try applyConfiguration(host: host, token: tokenHex, dismissConfiguration: false)
             await refresh()
+            return isConnected
         } catch {
             logger.error("❌ [LightStore] 保存配置失败: \(error.localizedDescription)")
             show(error)
+            return false
         }
     }
 
     /// 把 IP/token 写入内存和本地偏好设置，不立刻访问局域网。
-    func applyConfiguration(host rawHost: String, token rawToken: String) throws {
+    func applyConfiguration(host rawHost: String, token rawToken: String, dismissConfiguration: Bool = true) throws {
         let normalizedHost = rawHost.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedToken = rawToken.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         host = normalizedHost
@@ -121,7 +110,9 @@ final class LightStore {
         LocalConfigStore.saveToken(normalizedToken)
         UserDefaults.standard.set(normalizedHost, forKey: "deviceHost")
         client = newClient
-        isEditingConfiguration = false
+        if dismissConfiguration {
+            isEditingConfiguration = false
+        }
         logger.info("✅ [LightStore] 成功写入新配置到本地存储: host=\(normalizedHost)")
     }
 
@@ -129,8 +120,7 @@ final class LightStore {
     func clearConfiguration() {
         logger.info("🗑️ [LightStore] 正在清除本机配置...")
         cancelCloudQRLogin()
-        brightnessTask?.cancel()
-        temperatureTask?.cancel()
+        cancelPendingControlTasks()
         host = ""
         tokenHex = ""
         client = nil
@@ -152,9 +142,8 @@ final class LightStore {
         logger.info("📥 [LightStore] 导入云端挂灯: name=\(device.name), IP=\(device.localIP)")
         qrImageData = nil
         qrLoginURL = nil
-        cloudDevices = []
         do {
-            try applyConfiguration(host: device.localIP, token: device.token)
+            try applyConfiguration(host: device.localIP, token: device.token, dismissConfiguration: false)
             if device.localIP.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 cloudLoginStatus = "已导入 \(device.name) 的 token，请填写 IP 后保存"
                 return
@@ -180,6 +169,7 @@ final class LightStore {
         qrImageData = nil
         qrLoginURL = nil
         cloudDevices = []
+        scannedCloudThermometers = []
         cloudLoginStatus = "正在向小米获取二维码…"
         isCloudLoginActive = true
         cloudLoginTask = Task { [weak self] in
@@ -196,6 +186,7 @@ final class LightStore {
         qrImageData = nil
         qrLoginURL = nil
         cloudDevices = []
+        scannedCloudThermometers = []
         cloudLoginStatus = "扫码登录已取消"
         isCloudLoginActive = false
     }
@@ -266,12 +257,44 @@ final class LightStore {
         }
     }
 
-    /// 一键应用场景预设（色温与亮度），并在挂灯未开启时自动开灯。
+    /// 一键应用场景预设（色温与亮度），并在挂灯未开启时自动先开灯，避免防抖延迟与并发乱序。
     func applyPreset(colorTemperature: Int, brightness: Int) {
-        scheduleColorTemperature(colorTemperature)
-        scheduleBrightness(brightness)
-        if !state.isOn {
-            Task { await setPower(true) }
+        let clampedBrightness = min(max(brightness, 1), 100)
+        let clampedTemp = min(max(colorTemperature, 2_700), 6_500)
+
+        cancelPendingControlTasks()
+        brightnessRevision += 1
+        temperatureRevision += 1
+        let expectedBrightnessRev = brightnessRevision
+        let expectedTempRev = temperatureRevision
+
+        let needsPowerOn = !state.isOn
+        state.brightness = clampedBrightness
+        state.colorTemperature = clampedTemp
+
+        presetTask = Task { [weak self] in
+            guard let self, let client = self.client else { return }
+            self.beginOperation(message: "正在应用场景…")
+            defer { self.endOperation() }
+            do {
+                try await client.applyPreset(
+                    ensurePowerOn: needsPowerOn,
+                    brightness: clampedBrightness,
+                    colorTemperature: clampedTemp
+                )
+                guard !Task.isCancelled,
+                      expectedBrightnessRev == self.brightnessRevision,
+                      expectedTempRev == self.temperatureRevision else { return }
+                self.state.isOn = true
+                self.isConnected = true
+                self.statusText = "\(clampedTemp)K · \(clampedBrightness)%"
+            } catch is CancellationError {
+                return
+            } catch {
+                guard expectedBrightnessRev == self.brightnessRevision,
+                      expectedTempRev == self.temperatureRevision else { return }
+                self.show(error)
+            }
         }
     }
 
@@ -309,17 +332,30 @@ final class LightStore {
 
     /// 移除当前挂灯设备配置
     func removeLightDevice() {
+        cancelPendingControlTasks()
         host = ""
         tokenHex = ""
         UserDefaults.standard.removeObject(forKey: "deviceHost")
         LocalConfigStore.deleteToken()
         client = nil
         isConnected = false
+        isWorking = false
+        activeOperations = 0
+        state = LightState()
         statusText = "未配置"
         logger.info("🗑️ [LightStore] 已移除挂灯设备配置")
     }
 
-    /// 完成二维码展示、授权轮询与挂灯设备筛选。
+    private func cancelPendingControlTasks() {
+        brightnessTask?.cancel()
+        brightnessTask = nil
+        temperatureTask?.cancel()
+        temperatureTask = nil
+        presetTask?.cancel()
+        presetTask = nil
+    }
+
+    /// 完成二维码展示、授权轮询与挂灯及温湿度计设备筛选。
     private func performCloudQRLogin(generation: Int) async {
         let cloudClient = XiaomiCloudClient()
         do {
@@ -335,33 +371,26 @@ final class LightStore {
 
             let devices = try await cloudClient.fetchDevices(using: cloudSession)
             guard generation == cloudLoginGeneration else { return }
+
             let lightBars = devices.filter {
                 $0.model == "yeelink.light.lamp22"
                     && Data(hexString: $0.token)?.count == 16
             }
-            guard !lightBars.isEmpty else { throw XiaomiCloudError.deviceNotFound }
+            let reachableLights = lightBars.filter { !$0.localIP.isEmpty }
+            let discoveredLights = reachableLights.isEmpty ? lightBars : reachableLights
 
-            qrImageData = nil
-            qrLoginURL = nil
-            let reachable = lightBars.filter { !$0.localIP.isEmpty }
-            cloudDevices = reachable.isEmpty ? lightBars : reachable
-            if !cloudDevices.isEmpty {
-                cloudLoginStatus = "已获取到设备列表，请选择要添加的设备"
-            }
-
-            // 检查米家账号下是否有米家温湿度计，若有则同步提取其 BeaconKey
+            // 同步检查米家账号下的温湿度计并提取其 BeaconKey
             let thermometers = devices.filter { $0.isThermometer }
+            var records: [CloudThermometerRecord] = []
             if !thermometers.isEmpty {
                 logger.info("☁️ 云端共发现 \(thermometers.count) 个温湿度计相关设备，开始逐一查询 BeaconKey...")
-                var discoveredList: [(device: XiaomiCloudDevice, bindKey: String)] = []
-                var records: [CloudThermometerRecord] = []
                 for thermometer in thermometers {
+                    try Task.checkCancellation()
                     logger.info("  -> 扫描到温湿度计: [\(thermometer.name, privacy: .public)] (did: \(thermometer.did), model: \(thermometer.model, privacy: .public), MAC: \(thermometer.mac ?? "未提供", privacy: .public))")
                     do {
                         if let beaconKey = try await cloudClient.fetchBeaconKey(did: thermometer.did, using: cloudSession),
                            !beaconKey.isEmpty {
                             logger.info("  ✅ 成功获取 [\(thermometer.name, privacy: .public)] 的 BeaconKey")
-                            discoveredList.append((thermometer, beaconKey))
                             records.append(CloudThermometerRecord(
                                 did: thermometer.did,
                                 name: thermometer.name,
@@ -370,19 +399,28 @@ final class LightStore {
                                 bindKey: beaconKey
                             ))
                         }
+                    } catch is CancellationError {
+                        throw CancellationError()
                     } catch {
                         logger.warning("  ⚠️ 获取温湿度计 [\(thermometer.name, privacy: .public)] BeaconKey 失败：\(error.localizedDescription, privacy: .public)")
                     }
                 }
-                if !records.isEmpty {
-                    self.scannedCloudThermometers = records
-                    LocalConfigStore.saveCachedCloudThermometers(records)
-                    onCloudThermometersDiscovered?(records)
-                }
-                if let first = discoveredList.first {
-                    onThermometerDiscovered?(first.device, first.bindKey)
-                }
             }
+
+            guard generation == cloudLoginGeneration else { return }
+            guard !discoveredLights.isEmpty || !records.isEmpty else {
+                throw XiaomiCloudError.deviceNotFound
+            }
+
+            qrImageData = nil
+            qrLoginURL = nil
+            cloudDevices = discoveredLights
+            if !records.isEmpty {
+                scannedCloudThermometers = records
+                LocalConfigStore.saveCachedCloudThermometers(records)
+                onCloudThermometersDiscovered?(records)
+            }
+            cloudLoginStatus = "已获取到设备列表，请选择要添加的设备"
         } catch {
             guard generation == cloudLoginGeneration else { return }
             qrImageData = nil

@@ -144,25 +144,17 @@ nonisolated struct ThermometerDevice: Identifiable, Codable, Sendable, Equatable
 
     /// 规范化后的 12 字符大写 MAC 地址。
     var normalizedMAC: String {
-        mac.uppercased().filter { ("0"..."9").contains($0) || ("A"..."F").contains($0) }
+        mac.normalizedMACAddress
     }
 
     /// 标准冒号分隔格式化 MAC，如 "AA:BB:CC:DD:EE:FF"。
     var formattedMAC: String {
-        let clean = normalizedMAC
-        guard clean.count == 12 else { return mac }
-        var parts: [String] = []
-        for i in stride(from: 0, to: 12, by: 2) {
-            let start = clean.index(clean.startIndex, offsetBy: i)
-            let end = clean.index(start, offsetBy: 2)
-            parts.append(String(clean[start..<end]))
-        }
-        return parts.joined(separator: ":")
+        mac.formattedMACAddress
     }
 
     /// 规范化后的 32 字符小写 BindKey。
     var normalizedBindKey: String {
-        bindKey.lowercased().filter { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
+        bindKey.normalizedHexKey
     }
 
     /// 是否有效。
@@ -262,14 +254,7 @@ nonisolated struct DiscoveredBLEDevice: Identifiable, Sendable, Equatable {
 
     /// 格式化为冒号分隔的 MAC 地址
     var formattedMAC: String {
-        guard mac.count == 12 else { return mac }
-        var parts: [String] = []
-        for i in stride(from: 0, to: 12, by: 2) {
-            let start = mac.index(mac.startIndex, offsetBy: i)
-            let end = mac.index(start, offsetBy: 2)
-            parts.append(String(mac[start..<end]))
-        }
-        return parts.joined(separator: ":")
+        mac.formattedMACAddress
     }
 
     /// 信号等级（1 至 4 格）
@@ -299,19 +284,11 @@ nonisolated struct CloudThermometerRecord: Codable, Sendable, Identifiable, Equa
     let bindKey: String
 
     var normalizedMAC: String {
-        (mac ?? "").uppercased().filter { ("0"..."9").contains($0) || ("A"..."F").contains($0) }
+        (mac ?? "").normalizedMACAddress
     }
 
     var formattedMAC: String {
-        let clean = normalizedMAC
-        guard clean.count == 12 else { return mac ?? "" }
-        var parts: [String] = []
-        for i in stride(from: 0, to: 12, by: 2) {
-            let start = clean.index(clean.startIndex, offsetBy: i)
-            let end = clean.index(start, offsetBy: 2)
-            parts.append(String(clean[start..<end]))
-        }
-        return parts.joined(separator: ":")
+        (mac ?? "").formattedMACAddress
     }
 
     var modelType: ThermometerModelType {

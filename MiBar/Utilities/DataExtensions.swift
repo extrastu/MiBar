@@ -52,3 +52,29 @@ extension Data {
             | UInt32(self[offset + 3])
     }
 }
+
+extension String {
+    /// 规范化 MAC 地址为 12 位大写十六进制字符串（去除冒号、连字符与空白）。
+    nonisolated var normalizedMACAddress: String {
+        uppercased().filter { ("0"..."9").contains($0) || ("A"..."F").contains($0) }
+    }
+
+    /// 将 12 位规范化 MAC 地址格式化为冒号分隔形式（如 `AA:BB:CC:DD:EE:FF`）；长度不足时返回原值。
+    nonisolated var formattedMACAddress: String {
+        let clean = normalizedMACAddress
+        guard clean.count == 12 else { return self }
+        var parts: [String] = []
+        parts.reserveCapacity(6)
+        for i in stride(from: 0, to: 12, by: 2) {
+            let start = clean.index(clean.startIndex, offsetBy: i)
+            let end = clean.index(start, offsetBy: 2)
+            parts.append(String(clean[start..<end]))
+        }
+        return parts.joined(separator: ":")
+    }
+
+    /// 规范化十六进制密钥为小写十六进制字符。
+    nonisolated var normalizedHexKey: String {
+        lowercased().filter { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
+    }
+}

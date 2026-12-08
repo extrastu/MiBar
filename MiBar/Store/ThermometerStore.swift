@@ -121,7 +121,7 @@ final class ThermometerStore {
 
     /// 检查某个 MAC 地址是否在云端已获取到对应 BindKey。
     func matchCloudRecord(for mac: String) -> CloudThermometerRecord? {
-        let clean = mac.uppercased().filter { ("0"..."9").contains($0) || ("A"..."F").contains($0) }
+        let clean = mac.normalizedMACAddress
         return cachedCloudThermometers.first { $0.normalizedMAC == clean }
     }
 
@@ -132,17 +132,18 @@ final class ThermometerStore {
         let bindKey = cloudRec?.bindKey ?? ""
         let name = (cloudRec?.name.isEmpty == false ? cloudRec?.name : nil) ?? bleDev.modelType.rawValue
 
-        let isFirst = configuration.devices.isEmpty
+        var updated = configuration.devices
+        let existingIdx = updated.firstIndex(where: { $0.normalizedMAC == cleanMAC })
+        let isPrimary = existingIdx.map { updated[$0].isPrimary } ?? updated.isEmpty
         let newDev = ThermometerDevice(
             name: name,
             mac: cleanMAC,
             bindKey: bindKey,
             modelType: bleDev.modelType,
-            isPrimary: isFirst
+            isPrimary: isPrimary
         )
 
-        var updated = configuration.devices
-        if let idx = updated.firstIndex(where: { $0.normalizedMAC == cleanMAC }) {
+        if let idx = existingIdx {
             updated[idx] = newDev
         } else {
             updated.append(newDev)
@@ -166,16 +167,18 @@ final class ThermometerStore {
     /// 从云端设备列表直接添加设备。
     func addFromCloudRecord(_ record: CloudThermometerRecord) {
         let cleanMAC = record.normalizedMAC
+        var updated = configuration.devices
+        let existingIdx = updated.firstIndex(where: { $0.normalizedMAC == cleanMAC })
+        let isPrimary = existingIdx.map { updated[$0].isPrimary } ?? updated.isEmpty
         let newDev = ThermometerDevice(
             name: record.name,
             mac: cleanMAC,
             bindKey: record.bindKey,
             modelType: record.modelType,
-            isPrimary: configuration.devices.isEmpty
+            isPrimary: isPrimary
         )
 
-        var updated = configuration.devices
-        if let idx = updated.firstIndex(where: { $0.normalizedMAC == cleanMAC }) {
+        if let idx = existingIdx {
             updated[idx] = newDev
         } else {
             updated.append(newDev)
@@ -238,7 +241,7 @@ final class ThermometerStore {
 
     /// 设为主显示设备。
     func setPrimaryDevice(mac: String) {
-        let clean = mac.uppercased().filter { ("0"..."9").contains($0) || ("A"..."F").contains($0) }
+        let clean = mac.normalizedMACAddress
         for idx in configuration.devices.indices {
             configuration.devices[idx].isPrimary = (configuration.devices[idx].normalizedMAC == clean)
         }
@@ -249,7 +252,7 @@ final class ThermometerStore {
 
     /// 删除指定设备。
     func deleteDevice(mac: String) {
-        let clean = mac.uppercased().filter { ("0"..."9").contains($0) || ("A"..."F").contains($0) }
+        let clean = mac.normalizedMACAddress
         configuration.devices.removeAll { $0.normalizedMAC == clean }
         readings.removeValue(forKey: clean)
         historyStore.clearHistory(for: clean)
@@ -276,11 +279,22 @@ final class ThermometerStore {
         historyStore.stats(for: mac, range: range)
     }
 
-    /// 保存用户手动配置或修改的温湿度计信息。
-    func saveDraftConfiguration() {
-        let cleanMAC = draftMAC.uppercased().filter { ("0"..."9").contains($0) || ("A"..."F").contains($0) }
-        let cleanKey = draftBindKey.lowercased().filter { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
-        let name = draftName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? draftModelType.rawValue : draftName
+    /// 基于已筛选的历史记录计算极值与均值统计
+    func historyStats(from records: [ThermometerHistoryRecord]) -> ThermometerHistoryStats {
+        historyStore.stats(from: records)
+    }
+
+    /// 保存用户手动配置或修改的温湿度计信息。返回是否保存成功。
+    @discardableResult
+    func saveDraftConfiguration() -> Bool {
+        let cleanMAC = draftMAC.normalizedMACAddress
+        let cleanKey = draftBindKey.normalizedHexKey
+        guard cleanMAC.count == 12 else {
+            Self.logger.warning("⚠️ [ThermometerStore] 保存失败：MAC 地址长度无效 (\(cleanMAC.count))")
+            return false
+        }
+        let trimmedName = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = trimmedName.isEmpty ? draftModelType.rawValue : trimmedName
 
         var updatedDevices = configuration.devices
 
@@ -289,16 +303,20 @@ final class ThermometerStore {
             updatedDevices[idx].mac = cleanMAC
             updatedDevices[idx].bindKey = cleanKey
             updatedDevices[idx].modelType = draftModelType
+            if editingID != cleanMAC, let existingReading = readings.removeValue(forKey: editingID) {
+                readings[cleanMAC] = existingReading
+            }
         } else {
-            let isFirst = updatedDevices.isEmpty
+            let existingIdx = updatedDevices.firstIndex(where: { $0.normalizedMAC == cleanMAC })
+            let isPrimary = existingIdx.map { updatedDevices[$0].isPrimary } ?? updatedDevices.isEmpty
             let newDev = ThermometerDevice(
                 name: name,
                 mac: cleanMAC,
                 bindKey: cleanKey,
                 modelType: draftModelType,
-                isPrimary: isFirst
+                isPrimary: isPrimary
             )
-            if let existingIdx = updatedDevices.firstIndex(where: { $0.normalizedMAC == cleanMAC }) {
+            if let existingIdx {
                 updatedDevices[existingIdx] = newDev
             } else {
                 updatedDevices.append(newDev)
@@ -314,6 +332,7 @@ final class ThermometerStore {
         updateStatusText()
 
         Self.logger.info("💾 [ThermometerStore] 已保存温湿度计: MAC=\(cleanMAC, privacy: .public), 当前设备总数=\(self.configuration.devices.count)")
+        return true
     }
 
     /// 开始添加新设备（切换至扫描/添加视图）。
@@ -385,14 +404,7 @@ final class ThermometerStore {
 
     /// 格式化附近检测到的设备 MAC 地址。
     var formattedNearbyMAC: String {
-        guard let clean = nearbyDetectedMAC, clean.count == 12 else { return nearbyDetectedMAC ?? "" }
-        var parts: [String] = []
-        for i in stride(from: 0, to: 12, by: 2) {
-            let start = clean.index(clean.startIndex, offsetBy: i)
-            let end = clean.index(start, offsetBy: 2)
-            parts.append(String(clean[start..<end]))
-        }
-        return parts.joined(separator: ":")
+        nearbyDetectedMAC?.formattedMACAddress ?? ""
     }
 
     /// 一键将检测到的附近设备 MAC 应用到当前草稿。
@@ -412,7 +424,7 @@ final class ThermometerStore {
     /// 重新启动蓝牙监听以刷新数据。
     func restartScanning() {
         Self.logger.info("🔄 [ThermometerStore] 手动触发重新扫描")
-        bluetoothService.stop()
+        bluetoothService.restartScanning()
         if configuration.isValid {
             bluetoothService.updateConfiguration(configuration)
         }

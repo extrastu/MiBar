@@ -86,6 +86,31 @@ actor MiIOClient {
         )
     }
 
+    /// 一键应用预设：如需开灯则先开灯，再一次性写入色温与亮度，避免并发乱序与多余防抖延迟。
+    func applyPreset(ensurePowerOn: Bool, brightness: Int, colorTemperature: Int) async throws {
+        let clampedBrightness = min(max(brightness, 1), 100)
+        let clampedTemp = min(max(colorTemperature, 2_700), 6_500)
+        logger.info("🎬 [MiIOClient] 应用预设: ensurePowerOn=\(ensurePowerOn), 亮度=\(clampedBrightness)%, 色温=\(clampedTemp)K")
+        if ensurePowerOn {
+            try await setPower(true)
+        }
+        let response = try await send(
+            method: "set_properties",
+            params: [
+                .init(did: "set-color-temperature", siid: 2, piid: 3, value: .int(clampedTemp)),
+                .init(did: "set-brightness", siid: 2, piid: 2, value: .int(clampedBrightness)),
+            ]
+        )
+        guard let results = response.result, !results.isEmpty else {
+            throw MiIOClientError.propertyMissing("preset")
+        }
+        if let failed = results.first(where: { $0.code != 0 }) {
+            let code = failed.code ?? -1
+            logger.error("❌ [MiIOClient] 应用预设被设备拒绝，错误代码: \(code)")
+            throw MiIOClientError.commandFailed(code: code, message: nil)
+        }
+    }
+
     /// 写入 light 服务中的一个属性并验证设备返回码。
     @discardableResult
     private func setProperty(did: String, piid: Int, value: JSONValue) async throws -> MiIOResponse {
@@ -105,10 +130,11 @@ actor MiIOClient {
         return response
     }
 
-    /// 发送命令；首次失败时重新握手并仅重试一次。
+    /// 发送命令；首次因网络/握手过期失败时重新握手并仅重试一次，设备明确拒绝或任务取消时不重试。
     private func send(method: String, params: [MiIOPropertyParameter]) async throws -> MiIOResponse {
         var lastError: Error?
         for attempt in 0..<2 {
+            try Task.checkCancellation()
             do {
                 let activeHandshake = try await ensureHandshake(force: attempt > 0)
                 let reqID = nextRequestID()
@@ -131,6 +157,10 @@ actor MiIOClient {
                 }
                 logger.debug("📥 [MiIOClient] 成功收到命令响应: method=\(method)")
                 return response
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let clientError as MiIOClientError {
+                throw clientError
             } catch {
                 lastError = error
                 logger.warning("⚠️ [MiIOClient] 命令发送失败 (尝试 \(attempt + 1)): \(error.localizedDescription)")

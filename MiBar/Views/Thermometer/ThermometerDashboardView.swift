@@ -24,6 +24,7 @@ struct ThermometerDashboardView: View {
         let reading = thermometerStore.reading(for: device)
         return Button {
             withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                thermometerStore.beginEditing(device: device)
                 store.targetDetailDeviceMAC = device.normalizedMAC
                 store.isEditingConfiguration = true
             }
@@ -117,6 +118,7 @@ struct ThermometerDashboardView: View {
         let reading = thermometerStore.reading(for: device)
         return Button {
             withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                thermometerStore.beginEditing(device: device)
                 store.targetDetailDeviceMAC = device.normalizedMAC
                 store.isEditingConfiguration = true
             }

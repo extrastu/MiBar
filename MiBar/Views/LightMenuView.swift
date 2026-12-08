@@ -120,7 +120,7 @@ struct LightMenuView: View {
                     Double(store.state.brightness)
                 },
                 set: {
-                    store.scheduleBrightness(Int($0.rounded()))
+                    store.state.brightness = min(max(Int($0.rounded()), 1), 100)
                 }
             ),
             systemImage: brightnessIcon,
@@ -141,9 +141,7 @@ struct LightMenuView: View {
                         Double(store.state.colorTemperature)
                     },
                     set: {
-                        store.scheduleColorTemperature(
-                            Int($0.rounded())
-                        )
+                        store.state.colorTemperature = min(max(Int($0.rounded()), 2_700), 6_500)
                     }
                 ),
                 isEnabled: store.state.isOn,

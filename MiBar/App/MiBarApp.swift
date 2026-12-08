@@ -28,6 +28,7 @@ struct MiBarApp: App {
                 store.onThermometerDiscovered = { [weak thermometerStore] device, key in
                     thermometerStore?.importFromCloud(device: device, bindKey: key)
                 }
+                thermometerStore?.start()
             }
             .accessibilityLabel("米家挂灯与温湿度")
         }

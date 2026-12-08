@@ -144,34 +144,44 @@ struct LightDetailView: View {
     // MARK: - Action Buttons
 
     private var actionButtons: some View {
-        HStack(spacing: 8) {
-            Button {
-                Task {
-                    await store.saveConfiguration()
-                    withAnimation { onBack() }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    if store.isWorking {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Image(systemName: "checkmark.circle.fill")
-                    }
-                    Text("保存并连接")
-                }
-                .frame(maxWidth: .infinity)
+        VStack(alignment: .leading, spacing: 8) {
+            if !store.isConnected && !store.statusText.isEmpty && store.statusText != "尚未连接" && store.statusText != "未配置" {
+                Text(store.statusText)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .buttonStyle(MiBarPrimaryButtonStyle())
-            .disabled(!store.isConfigured || store.isWorking)
 
-            Button(role: .destructive) {
-                store.removeLightDevice()
-                withAnimation { onDeviceRemoved() }
-            } label: {
-                Text("移除挂灯")
-                    .foregroundStyle(.red)
+            HStack(spacing: 8) {
+                Button {
+                    Task {
+                        if await store.saveConfiguration() {
+                            withAnimation { onBack() }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        if store.isWorking {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "checkmark.circle.fill")
+                        }
+                        Text("保存并连接")
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(MiBarPrimaryButtonStyle())
+                .disabled(!store.isConfigured || store.isWorking)
+
+                Button(role: .destructive) {
+                    store.removeLightDevice()
+                    withAnimation { onDeviceRemoved() }
+                } label: {
+                    Text("移除挂灯")
+                        .foregroundStyle(.red)
+                }
+                .buttonStyle(MiBarDestructiveButtonStyle())
             }
-            .buttonStyle(MiBarDestructiveButtonStyle())
         }
     }
 }

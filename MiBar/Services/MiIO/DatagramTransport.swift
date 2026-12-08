@@ -23,12 +23,20 @@ nonisolated enum DatagramTransportError: LocalizedError, Sendable {
 }
 
 nonisolated enum DatagramTransport {
-    /// 在后台线程执行一次 UDP 请求并等待单个响应。
+    /// 在独立 GCD 后台队列执行一次阻塞式 UDP 请求并等待单个响应，避免阻塞 Swift 协作线程池。
     static func exchange(_ payload: Data, host: String, port: UInt16 = 54_321, timeout: TimeInterval = 3) async throws -> Data {
         logger.debug("🌐 [UDP] 准备发送数据到 \(host):\(port)，字节数: \(payload.count)")
-        return try await Task.detached(priority: .userInitiated) {
-            try exchangeBlocking(payload, host: host, port: port, timeout: timeout)
-        }.value
+        try Task.checkCancellation()
+        return try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    let data = try exchangeBlocking(payload, host: host, port: port, timeout: timeout)
+                    continuation.resume(returning: data)
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
     }
 
     /// 使用 POSIX socket 执行带接收超时的 UDP 往返。

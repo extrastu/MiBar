@@ -100,24 +100,17 @@ nonisolated enum MiBeaconParser {
             offset += 6
 
             // 如果指定了期望 MAC，进行严格比对
-            if let expected = expectedMAC?.uppercased().filter({ ("0"..."9").contains($0) || ("A"..."F").contains($0) }),
+            if let expected = expectedMAC?.normalizedMACAddress,
                !expected.isEmpty,
                macHex != expected {
                 Self.logger.debug("广播 MAC (\(macHex)) 与目标 MAC (\(expected)) 不匹配，跳过")
                 return nil
             }
-        } else if let expected = expectedMAC?.uppercased().filter({ ("0"..."9").contains($0) || ("A"..."F").contains($0) }),
-                  expected.count == 12 {
+        } else if let expected = expectedMAC?.normalizedMACAddress,
+                  expected.count == 12,
+                  let macBytes = Data(hexString: expected) {
             // 数据包本身未携带 MAC，使用配置的 MAC 地址计算反转字节构造 Nonce
-            var bytes = [UInt8]()
-            for i in stride(from: 0, to: 12, by: 2) {
-                let start = expected.index(expected.startIndex, offsetBy: i)
-                let end = expected.index(start, offsetBy: 2)
-                if let b = UInt8(expected[start..<end], radix: 16) {
-                    bytes.append(b)
-                }
-            }
-            macReversedData = Data(bytes.reversed())
+            macReversedData = Data(macBytes.reversed())
         }
 
         if capabilityInclude {

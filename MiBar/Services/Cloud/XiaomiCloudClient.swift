@@ -23,7 +23,7 @@ nonisolated enum XiaomiCloudError: LocalizedError, Sendable {
         case .missingServiceToken:
             return "小米云没有返回登录凭据"
         case .deviceNotFound:
-            return "账号中没有找到米家智能显示器挂灯 1S"
+            return "账号中没有找到支持的挂灯或温湿度计设备"
         }
     }
 }

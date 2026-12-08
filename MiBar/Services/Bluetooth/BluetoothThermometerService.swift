@@ -16,8 +16,10 @@ final class BluetoothThermometerService: NSObject, @unchecked Sendable {
     private var targetConfig: ThermometerConfiguration?
     private var targetDevicesMap: [String: Data] = [:]
     private var discoveredDevicesMap: [String: DiscoveredBLEDevice] = [:]
+    private var lastDiscoveredBroadcastAt: Date = .distantPast
+    private let discoveredBroadcastThrottle: TimeInterval = 2.0
+    private let discoveredStaleInterval: TimeInterval = 60.0
 
-    var onReadingUpdated: (@Sendable (ThermometerReading) -> Void)?
     var onDeviceReadingUpdated: (@Sendable (String, ThermometerReading) -> Void)?
     var onDiscoveredDevicesUpdated: (@Sendable ([DiscoveredBLEDevice]) -> Void)?
     var onStateChanged: (@Sendable (CBManagerState, Bool) -> Void)?
@@ -69,6 +71,15 @@ final class BluetoothThermometerService: NSObject, @unchecked Sendable {
     func stop() {
         queue.async { [weak self] in
             self?.stopScanning()
+        }
+    }
+
+    /// 重启蓝牙广播扫描（即使尚未配置目标设备也可重新扫描附近雷达）。
+    func restartScanning() {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.stopScanning()
+            self.startScanningIfNeeded()
         }
     }
 
@@ -129,9 +140,9 @@ extension BluetoothThermometerService: CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         let desc = stateDescription(central.state)
         Self.logger.info("🔄 [BLE] 蓝牙状态更新: \(desc, privacy: .public)")
-        notifyState()
 
         if central.state == .poweredOn {
+            notifyState()
             startScanningIfNeeded()
         } else {
             isScanning = false
@@ -154,24 +165,31 @@ extension BluetoothThermometerService: CBCentralManagerDelegate {
             return
         }
 
-        let hexPayload = miBeaconData.map { String(format: "%02X", $0) }.joined()
-        Self.logger.debug("📥 [BLE] 收到 0xFE95 广播帧: 设备=\(peripheral.name ?? "Unknown"), RSSI=\(RSSI)dBm, 长度=\(miBeaconData.count)B, Hex=\(hexPayload)")
+        Self.logger.debug("📥 [BLE] 收到 0xFE95 广播帧: 设备=\(peripheral.name ?? "Unknown"), RSSI=\(RSSI)dBm, 长度=\(miBeaconData.count)B")
 
         if let (detectedMAC, pid) = MiBeaconParser.extractDeviceInfo(from: miBeaconData) {
+            let now = Date()
             let mType = ThermometerModelType.from(productID: pid)
             let mCode = peripheral.name ?? mType.defaultModelCode
             onNearbyDeviceDetected?(detectedMAC, mCode, RSSI.intValue)
 
+            let isNewDevice = discoveredDevicesMap[detectedMAC] == nil
             let discoveredDev = DiscoveredBLEDevice(
                 mac: detectedMAC,
                 modelType: mType,
                 modelCode: mCode,
                 rssi: RSSI.intValue,
-                lastSeen: Date()
+                lastSeen: now
             )
             discoveredDevicesMap[detectedMAC] = discoveredDev
-            let sortedList = Array(discoveredDevicesMap.values).sorted { $0.rssi > $1.rssi }
-            onDiscoveredDevicesUpdated?(sortedList)
+
+            if isNewDevice || now.timeIntervalSince(lastDiscoveredBroadcastAt) >= discoveredBroadcastThrottle {
+                lastDiscoveredBroadcastAt = now
+                let cutoff = now.addingTimeInterval(-discoveredStaleInterval)
+                discoveredDevicesMap = discoveredDevicesMap.filter { $0.value.lastSeen >= cutoff }
+                let sortedList = Array(discoveredDevicesMap.values).sorted { $0.rssi > $1.rssi }
+                onDiscoveredDevicesUpdated?(sortedList)
+            }
         }
 
         guard !targetDevicesMap.isEmpty else {
@@ -186,7 +204,6 @@ extension BluetoothThermometerService: CBCentralManagerDelegate {
         ) {
             Self.logger.info("🎉 [BLE] 成功提取 [MAC: \(matchedMAC, privacy: .public)] 读数！室温: \(reading.temperatureString, privacy: .public), 湿度: \(reading.humidityString, privacy: .public), 电量: \(reading.battery.map { "\($0)%" } ?? "无", privacy: .public), RSSI: \(RSSI, privacy: .public)dBm")
             onDeviceReadingUpdated?(matchedMAC, reading)
-            onReadingUpdated?(reading)
         }
     }
 }

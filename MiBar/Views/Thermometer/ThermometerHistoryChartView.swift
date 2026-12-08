@@ -40,26 +40,21 @@ struct ThermometerHistoryChartView: View {
     @State private var selectedRange: HistoryTimeRange = .last24Hours
     @State private var hoveredDate: Date? = nil
 
-    private var records: [ThermometerHistoryRecord] {
-        store.history(for: mac, range: selectedRange)
-    }
-
-    private var stats: ThermometerHistoryStats {
-        store.historyStats(for: mac, range: selectedRange)
-    }
-
     var body: some View {
+        let currentRecords = store.history(for: mac, range: selectedRange)
+        let currentStats = store.historyStats(from: currentRecords)
+
         VStack(alignment: .leading, spacing: 8) {
             // MARK: - Header & Controls
             headerControls
 
             // MARK: - Stats Summary Bar
-            if !records.isEmpty {
-                statsSummaryBar
+            if !currentRecords.isEmpty {
+                statsSummaryBar(recordsCount: currentRecords.count, stats: currentStats)
             }
 
             // MARK: - Chart Content
-            chartContainer
+            chartContainer(records: currentRecords)
         }
         .padding(10)
         .background {
@@ -149,7 +144,7 @@ struct ThermometerHistoryChartView: View {
 
     // MARK: - Stats Summary Bar
 
-    private var statsSummaryBar: some View {
+    private func statsSummaryBar(recordsCount: Int, stats: ThermometerHistoryStats) -> some View {
         HStack(spacing: 8) {
             switch selectedMetric {
             case .temperature:
@@ -164,7 +159,7 @@ struct ThermometerHistoryChartView: View {
 
             Spacer()
 
-            Text("\(records.count) 个采样点")
+            Text("\(recordsCount) 个采样点")
                 .font(.system(size: 8.5))
                 .foregroundStyle(.tertiary)
         }
@@ -185,7 +180,7 @@ struct ThermometerHistoryChartView: View {
     // MARK: - Chart Container
 
     @ViewBuilder
-    private var chartContainer: some View {
+    private func chartContainer(records: [ThermometerHistoryRecord]) -> some View {
         let validRecords = records.filter { record in
             switch selectedMetric {
             case .temperature: return record.temperature != nil
@@ -209,8 +204,8 @@ struct ThermometerHistoryChartView: View {
         let minValue = (values.min() ?? 0)
         let maxValue = (values.max() ?? 100)
         let yDomainPadding = selectedMetric == .temperature ? 1.0 : 3.0
-        let yLower = max(0, minValue - yDomainPadding)
-        let yUpper = maxValue + yDomainPadding
+        let yLower = selectedMetric == .humidity ? max(0, minValue - yDomainPadding) : (minValue - yDomainPadding)
+        let yUpper = selectedMetric == .humidity ? min(100, maxValue + yDomainPadding) : (maxValue + yDomainPadding)
 
         let color = selectedMetric.themeColor
 
@@ -293,7 +288,8 @@ struct ThermometerHistoryChartView: View {
                     .onContinuousHover { phase in
                         switch phase {
                         case .active(let location):
-                            let xPos = location.x - geo[proxy.plotFrame!].origin.x
+                            guard let plotFrame = proxy.plotFrame else { return }
+                            let xPos = location.x - geo[plotFrame].origin.x
                             if let date: Date = proxy.value(atX: xPos) {
                                 hoveredDate = date
                             }
