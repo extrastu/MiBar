@@ -78,36 +78,67 @@ struct LightMenuView: View {
 
     // MARK: - Main Control View
 
-    /// 主控制视图
+    /// HomeView 风格 Bento 主控制视图
     private var mainControlView: some View {
-        VStack(spacing: 0) {
-            // MARK: - Header
+        VStack(spacing: 10) {
+            // MARK: - Minimal Status Header
             LightMenuHeaderView(store: store)
 
-            // MARK: - Thermometer Info Capsule
-            if thermometerStore.configuration.isValid {
-                ThermometerDashboardView(store: store, thermometerStore: thermometerStore)
-                    .padding(.top, 14)
-            }
+            // MARK: - HomeView Bento Hero Grid (Thermometer + Light Power)
+            ThermometerDashboardView(store: store, thermometerStore: thermometerStore)
 
-            // MARK: - Main Brightness Control
-            brightnessSection
-                .padding(.top, 18)
+            // MARK: - Lighting Sliders Glass Card
+            lightingControlCard
 
-            // MARK: - Color Temperature
-            temperatureSection
-                .padding(.top, 18)
-
-            // MARK: - Scene Presets
+            // MARK: - HomeView Squircle Scene Tiles
             LightMenuPresetsSection(store: store)
-                .padding(.top, 18)
 
-            // MARK: - Footer
+            // MARK: - Compact Utility Bar Footer
             LightMenuFooterView(
                 store: store,
                 isShowingAbout: $isShowingAbout
             )
-            .padding(.top, 16)
+            .padding(.top, 2)
+        }
+    }
+
+    // MARK: - Lighting Control Bento Card
+
+    private var lightingControlCard: some View {
+        VStack(spacing: 14) {
+            brightnessSection
+            temperatureSection
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 12)
+        .background {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Color.primary.opacity(0.03))
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.14), Color.clear],
+                                startPoint: .top,
+                                endPoint: .center
+                            )
+                        )
+                }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [Color.primary.opacity(0.13), Color.primary.opacity(0.04)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 0.85
+                )
         }
     }
 
