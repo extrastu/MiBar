@@ -32,6 +32,7 @@ actor XiaomiCloudClient {
     private static let loginEndpoint = URL(string: "https://account.xiaomi.com/longPolling/loginUrl")!
     private static let logger = Logger(subsystem: "com.extrastu.mibar", category: "XiaomiCloud")
     private let session: URLSession
+    private let ownsSession: Bool
     private let deviceListEndpoint: URL
     private let userAgent: String
 
@@ -43,14 +44,22 @@ actor XiaomiCloudClient {
         self.deviceListEndpoint = deviceListEndpoint
         if let injectedSession {
             session = injectedSession
+            ownsSession = false
         } else {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.httpShouldSetCookies = true
             configuration.httpCookieAcceptPolicy = .always
             configuration.timeoutIntervalForRequest = 25
             session = URLSession(configuration: configuration)
+            ownsSession = true
         }
         userAgent = Self.makeUserAgent()
+    }
+
+    /// 立即中止所有进行中的网络请求并释放临时 URLSession。
+    func invalidate() {
+        guard ownsSession else { return }
+        session.invalidateAndCancel()
     }
 
     /// 请求二维码图片、登录链接和轮询地址。
@@ -90,22 +99,26 @@ actor XiaomiCloudClient {
         let deadline = Date().addingTimeInterval(challenge.timeout)
         var pollCount = 0
         var lastStatus: Int?
+        var consecutiveFastResponses = 0
+        var rateLimitHits = 0
         Self.logger.info("二维码授权轮询开始，URL=\(Self.redactedURL(challenge.pollingURL), privacy: .public)")
         while Date() < deadline {
             try Task.checkCancellation()
+            let requestStartedAt = Date()
             do {
                 var request = URLRequest(url: challenge.pollingURL)
-                request.timeoutInterval = 15
+                request.timeoutInterval = 20
                 let (data, response) = try await session.data(for: request)
                 guard let httpResponse = response as? HTTPURLResponse else {
                     throw XiaomiCloudError.invalidResponse("登录轮询缺少 HTTP 状态")
                 }
                 pollCount += 1
-                if httpResponse.statusCode != lastStatus || pollCount % 20 == 0 {
-                    Self.logger.info("授权轮询第 \(pollCount, privacy: .public) 次，HTTP=\(httpResponse.statusCode, privacy: .public)，body=\(Self.bodyPreview(data), privacy: .public)")
+                let status = httpResponse.statusCode
+                if status != lastStatus || pollCount % 10 == 0 {
+                    Self.logger.info("授权轮询第 \(pollCount, privacy: .public) 次，HTTP=\(status, privacy: .public)，body=\(Self.bodyPreview(data), privacy: .public)")
                 }
-                lastStatus = httpResponse.statusCode
-                if httpResponse.statusCode == 200 {
+                lastStatus = status
+                if status == 200 {
                     let authorization: XiaomiAuthorizationPayload = try decodeGuardedJSON(data)
                     Self.logger.info("授权响应已解析，STS location=\(Self.redactedURL(authorization.location), privacy: .public)")
                     let serviceToken = try await fetchServiceToken(from: authorization.location)
@@ -116,11 +129,35 @@ actor XiaomiCloudClient {
                         serviceToken: serviceToken
                     )
                 }
-                try await Task.sleep(for: .milliseconds(300))
+
+                let delaySeconds: TimeInterval
+                if status == 429 {
+                    rateLimitHits += 1
+                    delaySeconds = min(15.0, 4.0 * pow(1.5, Double(rateLimitHits - 1)))
+                    Self.logger.warning("触发小米云限流 (HTTP 429)，退避 \(String(format: "%.1f", delaySeconds), privacy: .public)s 后重试")
+                } else {
+                    rateLimitHits = 0
+                    let elapsed = Date().timeIntervalSince(requestStartedAt)
+                    if elapsed < 2.0 {
+                        consecutiveFastResponses += 1
+                        delaySeconds = min(5.0, 2.0 + Double(consecutiveFastResponses - 1) * 0.5)
+                    } else {
+                        consecutiveFastResponses = 0
+                        delaySeconds = 1.5
+                    }
+                }
+
+                let remaining = deadline.timeIntervalSinceNow
+                guard remaining > 0 else { break }
+                try await Task.sleep(for: .seconds(min(delaySeconds, remaining)))
             } catch is CancellationError {
                 throw XiaomiCloudError.loginCancelled
             } catch let error as URLError where error.code == .timedOut {
-                continue
+                consecutiveFastResponses = 0
+                rateLimitHits = 0
+                let remaining = deadline.timeIntervalSinceNow
+                guard remaining > 0 else { break }
+                try await Task.sleep(for: .seconds(min(1.0, remaining)))
             } catch let error as URLError where error.code == .cancelled {
                 throw XiaomiCloudError.loginCancelled
             }

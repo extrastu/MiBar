@@ -20,6 +20,7 @@ final class LightStore {
     var scannedCloudThermometers: [CloudThermometerRecord] = []
     var cloudLoginStatus = ""
     var isCloudLoginActive = false
+    var isWaitingExternalBrowserLogin = false
     var onThermometerDiscovered: (@MainActor (XiaomiCloudDevice, String) -> Void)?
     var onCloudThermometersDiscovered: (@MainActor ([CloudThermometerRecord]) -> Void)?
 
@@ -39,6 +40,7 @@ final class LightStore {
     private var brightnessRevision = 0
     private var temperatureRevision = 0
     private var cloudLoginTask: Task<Void, Never>?
+    private var activeCloudClient: XiaomiCloudClient?
     private var cloudLoginGeneration = 0
 
     /// 从本机偏好设置恢复设备配置。
@@ -164,6 +166,10 @@ final class LightStore {
     func startCloudQRLogin() {
         logger.info("📲 [LightStore] 启动米家二维码扫码登录流程...")
         cloudLoginTask?.cancel()
+        if let existingClient = activeCloudClient {
+            activeCloudClient = nil
+            Task { await existingClient.invalidate() }
+        }
         cloudLoginGeneration += 1
         let generation = cloudLoginGeneration
         qrImageData = nil
@@ -172,23 +178,34 @@ final class LightStore {
         scannedCloudThermometers = []
         cloudLoginStatus = "正在向小米获取二维码…"
         isCloudLoginActive = true
+        isWaitingExternalBrowserLogin = false
         cloudLoginTask = Task { [weak self] in
             await self?.performCloudQRLogin(generation: generation)
         }
     }
 
+    /// 标记用户已跳转至外部浏览器完成登录，避免菜单栏弹窗失焦关闭时误停轮询。
+    func markExternalBrowserLoginOpened() {
+        isWaitingExternalBrowserLogin = true
+    }
+
     /// 取消当前二维码登录并清除短期会话界面。
-    func cancelCloudQRLogin() {
-        logger.info("🚫 [LightStore] 取消米家二维码登录")
+    func cancelCloudQRLogin(silent: Bool = false) {
+        logger.info("🚫 [LightStore] 取消米家二维码登录 (silent=\(silent))")
         cloudLoginGeneration += 1
         cloudLoginTask?.cancel()
         cloudLoginTask = nil
+        if let existingClient = activeCloudClient {
+            activeCloudClient = nil
+            Task { await existingClient.invalidate() }
+        }
         qrImageData = nil
         qrLoginURL = nil
         cloudDevices = []
         scannedCloudThermometers = []
-        cloudLoginStatus = "扫码登录已取消"
+        cloudLoginStatus = silent ? "" : "扫码登录已取消"
         isCloudLoginActive = false
+        isWaitingExternalBrowserLogin = false
     }
 
     /// 从挂灯刷新电源、亮度和色温状态。
@@ -358,6 +375,16 @@ final class LightStore {
     /// 完成二维码展示、授权轮询与挂灯及温湿度计设备筛选。
     private func performCloudQRLogin(generation: Int) async {
         let cloudClient = XiaomiCloudClient()
+        activeCloudClient = cloudClient
+        defer {
+            Task { await cloudClient.invalidate() }
+            if generation == cloudLoginGeneration {
+                activeCloudClient = nil
+                isCloudLoginActive = false
+                isWaitingExternalBrowserLogin = false
+                cloudLoginTask = nil
+            }
+        }
         do {
             let challenge = try await cloudClient.requestChallenge()
             guard generation == cloudLoginGeneration else { return }
@@ -426,10 +453,6 @@ final class LightStore {
             qrImageData = nil
             qrLoginURL = nil
             cloudLoginStatus = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-        }
-        if generation == cloudLoginGeneration {
-            isCloudLoginActive = false
-            cloudLoginTask = nil
         }
     }
 

@@ -35,6 +35,11 @@ struct UnifiedScanImportView: View {
             // MARK: - Bottom Actions
             bottomActionSection
         }
+        .onDisappear {
+            if store.isCloudLoginActive && !store.isWaitingExternalBrowserLogin {
+                store.cancelCloudQRLogin(silent: true)
+            }
+        }
     }
 
     // MARK: - Header Bar
@@ -43,6 +48,7 @@ struct UnifiedScanImportView: View {
         HStack(spacing: 8) {
             if canGoBack {
                 Button {
+                    store.cancelCloudQRLogin(silent: true)
                     withAnimation {
                         onBack()
                     }
@@ -239,6 +245,7 @@ struct UnifiedScanImportView: View {
             if store.isCloudLoginActive {
                 if let loginURL = store.qrLoginURL {
                     Button {
+                        store.markExternalBrowserLoginOpened()
                         NSWorkspace.shared.open(loginURL)
                     } label: {
                         Label("浏览器打开", systemImage: "safari")
